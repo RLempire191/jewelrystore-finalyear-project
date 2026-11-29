@@ -25,6 +25,7 @@ import {
   sendSupportMessage,
   sendSupportMessageEmail,
   signOutFromSupabase,
+  updatePasswordWithSupabase,
 } from './lib/supabase'
 import { getNigeriaStateForCity, nigeriaCitiesByState, nigeriaStates } from './lib/mockData'
 import {
@@ -2406,14 +2407,17 @@ function PasswordField({
 }
 
 function LoginPage() {
-  const { state, signIn, demoSignIn, resetPassword, authReady } = useStore()
+  const { state, signIn, demoSignIn, resetPassword, signOut, authReady } = useStore()
   const route = useRouteInfo()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [resetError, setResetError] = useState<string | null>(null)
   const [resetNotice, setResetNotice] = useState<string | null>(null)
-  const [showPasswordReset, setShowPasswordReset] = useState(() => route.query.get('reset') === 'true')
+  const isRecovery = route.query.get('reset') === 'true'
+  const [showPasswordReset, setShowPasswordReset] = useState(isRecovery)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
   const redirectPath = route.query.get('redirect') || '/account'
@@ -2421,12 +2425,12 @@ function LoginPage() {
     state.user?.role === 'admin' && redirectPath === '/account' ? '/admin' : redirectPath
 
   useEffect(() => {
-    if (!state.user) {
+    if (!state.user || isRecovery) {
       return
     }
 
     navigate(signedInDestination)
-  }, [state.user, signedInDestination])
+  }, [isRecovery, state.user, signedInDestination])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -2476,6 +2480,34 @@ function LoginPage() {
     }
   }
 
+  async function submitNewPassword(event: FormEvent) {
+    event.preventDefault()
+    setResetError(null)
+    setResetNotice(null)
+    setIsResetting(true)
+
+    try {
+      if (newPassword.length < 8) {
+        throw new Error('Your new password must be at least 8 characters long.')
+      }
+      if (newPassword !== confirmPassword) {
+        throw new Error('The passwords do not match.')
+      }
+
+      await updatePasswordWithSupabase(newPassword)
+      await signOut()
+      navigate('/login?passwordUpdated=1')
+    } catch (submitError) {
+      setResetError(
+        submitError instanceof Error
+          ? submitError.message
+          : 'Unable to update your password. Request a new reset link and try again.',
+      )
+    } finally {
+      setIsResetting(false)
+    }
+  }
+
   return (
     <div className="auth-shell">
       <AuthBrandPanel />
@@ -2494,8 +2526,13 @@ function LoginPage() {
             Your email is confirmed. Sign in to continue to your account.
           </p>
         )}
+        {route.query.get('passwordUpdated') === '1' && (
+          <p className="form-notice email-confirmation-notice" role="status">
+            Your password has been updated. Sign in with your new password.
+          </p>
+        )}
 
-        <form className="auth-form" onSubmit={submit}>
+        {!isRecovery && <form className="auth-form" onSubmit={submit}>
           <label className="field">
             <span>Email</span>
             <input
@@ -2526,30 +2563,63 @@ function LoginPage() {
           <button className="button-primary" type="submit" disabled={!authReady || isSubmitting}>
             {isSubmitting ? 'Signing in…' : 'Sign in'}
           </button>
-        </form>
+        </form>}
 
         {showPasswordReset && (
-          <form className="password-reset-card" onSubmit={submitPasswordReset}>
-            <div>
-              <h3>Reset your password</h3>
-              <p>Enter your account email and we will send reset instructions.</p>
-            </div>
-            <label className="field">
-              <span>Email</span>
-              <input
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                type="email"
-                placeholder="you@example.com"
-                autoComplete="email"
-                required
-              />
-            </label>
-            {resetError && <p className="form-error">{resetError}</p>}
-            {resetNotice && <p className="form-notice">{resetNotice}</p>}
-            <button className="button-ghost button-ghost--small" type="submit" disabled={!authReady || isResetting}>
-              {isResetting ? 'Sending...' : 'Send reset link'}
-            </button>
+          <form
+            className="password-reset-card"
+            onSubmit={isRecovery ? submitNewPassword : submitPasswordReset}
+          >
+            {isRecovery ? (
+              <>
+                <div>
+                  <h3>Choose a new password</h3>
+                  <p>Enter a new password for your Lumina account.</p>
+                </div>
+                <PasswordField
+                  value={newPassword}
+                  onChange={setNewPassword}
+                  placeholder="At least 8 characters"
+                  autoComplete="new-password"
+                  minLength={8}
+                />
+                <PasswordField
+                  value={confirmPassword}
+                  onChange={setConfirmPassword}
+                  placeholder="Enter the new password again"
+                  autoComplete="new-password"
+                  minLength={8}
+                />
+                {resetError && <p className="form-error" role="alert">{resetError}</p>}
+                <button className="button-primary" type="submit" disabled={!authReady || isResetting}>
+                  {isResetting ? 'Updating password…' : 'Update password'}
+                </button>
+                <LinkButton href="/login" className="auth-link">Return to sign in</LinkButton>
+              </>
+            ) : (
+              <>
+                <div>
+                  <h3>Reset your password</h3>
+                  <p>Enter your account email and we will send reset instructions.</p>
+                </div>
+                <label className="field">
+                  <span>Email</span>
+                  <input
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    type="email"
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    required
+                  />
+                </label>
+                {resetError && <p className="form-error" role="alert">{resetError}</p>}
+                {resetNotice && <p className="form-notice" role="status">{resetNotice}</p>}
+                <button className="button-ghost button-ghost--small" type="submit" disabled={!authReady || isResetting}>
+                  {isResetting ? 'Sending...' : 'Send reset link'}
+                </button>
+              </>
+            )}
           </form>
         )}
 

@@ -604,12 +604,23 @@ export async function sendPasswordResetEmail(email: string) {
   }
 
   const redirectTo =
-    typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined
+    typeof window !== 'undefined' ? `${window.location.origin}/login?reset=true` : undefined
 
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo,
   })
 
+  if (error) {
+    throw error
+  }
+}
+
+export async function updatePasswordWithSupabase(password: string): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.')
+  }
+
+  const { error } = await supabase.auth.updateUser({ password })
   if (error) {
     throw error
   }
