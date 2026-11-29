@@ -271,14 +271,20 @@ function useRouteInfo(): RouteInfo {
 
   useEffect(() => {
     const onPopState = () => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
       setLocation({
         pathname: window.location.pathname,
         search: window.location.search,
       })
     }
 
+    const previousScrollRestoration = window.history.scrollRestoration
+    window.history.scrollRestoration = 'manual'
     window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
+    return () => {
+      window.removeEventListener('popstate', onPopState)
+      window.history.scrollRestoration = previousScrollRestoration
+    }
   }, [])
 
   return {
@@ -571,6 +577,7 @@ function SiteHeader({ cartCount, wishlistCount }: { cartCount: number; wishlistC
                 {wishlistCount > 0 && <span className="wishlist-count">{wishlistCount}</span>}
               </LinkButton>
             )}
+            <InstallAppButton />
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
             {!isAdmin && (
               <>
@@ -736,6 +743,58 @@ function ThemeToggle({
       <span className="material-symbols-outlined">
         {theme === 'dark' ? 'light_mode' : 'dark_mode'}
       </span>
+    </button>
+  )
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
+}
+
+function InstallAppButton() {
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+
+  useEffect(() => {
+    const onInstallPrompt = (event: Event) => {
+      event.preventDefault()
+      setInstallPrompt(event as BeforeInstallPromptEvent)
+    }
+    const onInstalled = () => setInstallPrompt(null)
+
+    window.addEventListener('beforeinstallprompt', onInstallPrompt)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onInstallPrompt)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [])
+
+  if (!installPrompt) return null
+
+  async function installApp() {
+    const prompt = installPrompt
+    if (!prompt) return
+
+    try {
+      await prompt.prompt()
+      await prompt.userChoice
+    } catch (error) {
+      console.error('Unable to open the Lumina Jewelry install prompt.', error)
+    } finally {
+      setInstallPrompt(null)
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      aria-label="Install Lumina Jewelry app"
+      title="Install Lumina Jewelry app"
+      onClick={() => void installApp()}
+    >
+      <span className="material-symbols-outlined" aria-hidden="true">install_mobile</span>
     </button>
   )
 }
